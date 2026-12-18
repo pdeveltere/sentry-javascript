@@ -129,11 +129,27 @@ describe('Thread Blocked Native', { timeout: 30_000 }, () => {
       .expect({
         event: event => {
           const filenames = event.exception?.values?.[0]?.stacktrace?.frames?.map(frame => frame.filename);
-          const codeFile = join(__dirname, 'basic.mjs');
+          const codeFile = join(__dirname, 'basic.mjs').replace(/\\/g, '/');
 
           expect(event.debug_meta?.images).toEqual([expect.objectContaining({ code_file: codeFile })]);
           expect(filenames).toContain(codeFile);
           expect(filenames).not.toContainEqual(expect.stringMatching(/^file:/));
+        },
+      })
+      .start()
+      .completed();
+  });
+
+  test('Windows ESM frames with encoded spaces match the debug image', async () => {
+    await createRunner(__dirname, 'windows-path.mjs')
+      .withMockSentryServer()
+      .expect({
+        event: event => {
+          const codeFile = 'C:/my app/main.mjs';
+          expect(event.debug_meta?.images).toEqual([expect.objectContaining({ code_file: codeFile })]);
+          expect(event.exception?.values?.[0]?.stacktrace?.frames).toContainEqual(
+            expect.objectContaining({ filename: codeFile }),
+          );
         },
       })
       .start()

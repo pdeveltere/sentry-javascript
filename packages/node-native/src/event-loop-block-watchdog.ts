@@ -121,24 +121,25 @@ function prepareStackFrames(stackFrames: StackFrame[] | undefined): StackFrame[]
     }
 
     frame.in_app = filenameIsInApp(frame.filename);
-
-    // If we have an app root path, rewrite the filenames to be relative to the app root
-    if (appRootPath) {
-      frame.filename = normalizeUrlToBase(frame.filename, appRootPath);
-    }
-
-    // ESM frames have file:// URLs, but debug images use plain paths. They must match for source maps to be applied
-    frame.filename = stripFileProtocol(frame.filename);
+    frame.filename = normalizeFrameFilename(frame.filename);
   }
 
   return strippedFrames;
 }
 
-function stripFileProtocol(filename: string | undefined): string | undefined {
-  if (!filename) {
-    return undefined;
+function normalizeFrameFilename(filename: string): string {
+  const isFileUrl = filename.startsWith('file://');
+  const path = isFileUrl ? filename.slice(7).replace(/^\/([A-Z]:)/, '$1') : filename;
+
+  if (appRootPath) {
+    return normalizeUrlToBase(path, appRootPath);
   }
-  return filename.replace(/^file:\/\//, '');
+
+  try {
+    return isFileUrl ? decodeURI(path) : path;
+  } catch {
+    return path;
+  }
 }
 
 // eslint-disable-next-line complexity
@@ -158,7 +159,7 @@ function applyDebugMeta(event: Event, debugImages: Record<string, string>): void
 
   for (const exception of event.exception?.values || []) {
     for (const frame of exception.stacktrace?.frames || []) {
-      const filename = stripFileProtocol(frame.abs_path || frame.filename);
+      const filename = frame.abs_path ? normalizeFrameFilename(frame.abs_path) : frame.filename;
       if (filename && normalisedDebugImages[filename]) {
         filenameToDebugId.set(filename, normalisedDebugImages[filename]);
       }
@@ -167,7 +168,7 @@ function applyDebugMeta(event: Event, debugImages: Record<string, string>): void
 
   for (const thread of event.threads?.values || []) {
     for (const frame of thread.stacktrace?.frames || []) {
-      const filename = stripFileProtocol(frame.abs_path || frame.filename);
+      const filename = frame.abs_path ? normalizeFrameFilename(frame.abs_path) : frame.filename;
       if (filename && normalisedDebugImages[filename]) {
         filenameToDebugId.set(filename, normalisedDebugImages[filename]);
       }
